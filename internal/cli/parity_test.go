@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -170,6 +171,17 @@ func TestParseActions(t *testing.T) {
 func TestWriteNew(t *testing.T) {
 	dir := t.TempDir()
 	u := config.UserInfo{Profile: dir}
+	if os.Geteuid() == 0 {
+		// As root, act as a normal user writing to their own folder.
+		const nobody = 65534
+		if err := os.Chmod(filepath.Dir(dir), 0o711); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(dir, nobody, nobody); err != nil {
+			t.Fatal(err)
+		}
+		u.SID = strconv.Itoa(nobody)
+	}
 	p1, err := writeNew(u, dir, "aba-ioc-x", ".json", []byte("1"))
 	if err != nil || filepath.Base(p1) != "aba-ioc-x.json" {
 		t.Fatal(p1, err)
