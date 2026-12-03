@@ -147,6 +147,7 @@ func (v Values) vars() map[string]string {
 // (PowerShell is .NET: COR_PROFILER_PATH loads any DLL into it), and Go's
 // GODEBUG (it can change how Go treats junctions, among other things).
 var droppedPrefixes = []string{"COR_", "CORECLR_", "COMPLUS_", "DOTNET_"}
+
 // (ABA_USER: who to protect is an administrator's choice, `aba install
 // --user`; a person's own environment mustn't make it for them.)
 var droppedNames = []string{"__COMPAT_LAYER", "__PSLockdownPolicy", "GODEBUG", "GOTRACEBACK", "ABA_USER"}

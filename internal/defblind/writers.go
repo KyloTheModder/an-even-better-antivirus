@@ -202,10 +202,6 @@ func RegistryWrite(at time.Time, data map[string]string) (Writer, bool) {
 		return Writer{}, false
 	}
 	obj := key + `\` + data["ObjectValueName"]
-	user := data["SubjectUserName"]
-	if d := data["SubjectDomainName"]; d != "" && user != "" {
-		user = d + `\` + user
-	}
 	how := "Windows' Security log names it as the program that wrote " + obj
 	return Writer{At: at, PID: uint32(pid), Image: data["ProcessName"], Object: obj, How: how}, true
 }

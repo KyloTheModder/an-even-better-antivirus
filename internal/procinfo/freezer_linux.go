@@ -46,11 +46,10 @@ import (
 const holdGroup = "file-access-monitor.frozen"
 
 var (
-	fzMu   sync.Mutex
-	fzRoot string // where the cgroup v2 tree is mounted
-	fzDir  string // the frozen group
-	fzErr  error
-	fzAt   time.Time
+	fzMu  sync.Mutex
+	fzDir string // the frozen group
+	fzErr error
+	fzAt  time.Time
 )
 
 // cgroupRoot finds the cgroup v2 tree, mounting one if the system has none.
@@ -124,7 +123,7 @@ func freezer() (string, error) {
 		fzErr = fmt.Errorf("this kernel has no cgroup v2 freezer: %w", err)
 		return "", fzErr
 	}
-	fzRoot, fzDir, fzErr = root, dir, nil
+	fzDir, fzErr = dir, nil
 	return dir, nil
 }
 

@@ -574,13 +574,4 @@ func entropy(b []byte) float64 {
 	return e
 }
 
-// statMeta is Meta for one path (Lstat: a link is a link).
-func statMeta(path string) (Meta, error) {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return Meta{}, err
-	}
-	return metaOf(fi), nil
-}
-
 var _ = fs.ModeSymlink

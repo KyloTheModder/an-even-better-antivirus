@@ -1,21 +1,10 @@
 package engine
 
 import (
-	"os"
-	"syscall"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
-
-// born is when a file or folder was made: a copy gets its own creation
-// time, even where it keeps its original's time of last write.
-func born(fi os.FileInfo) time.Time {
-	if d, ok := fi.Sys().(*syscall.Win32FileAttributeData); ok {
-		return time.Unix(0, d.CreationTime.Nanoseconds())
-	}
-	return time.Time{}
-}
 
 // procStart is a process's create time as procinfo.CreateTime gives it (a
 // FILETIME) as a time.

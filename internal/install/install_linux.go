@@ -9,11 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/fanwatch"
@@ -27,55 +23,6 @@ import (
 // not root (whom the installer runs as) or an administrator whose password
 // was typed for them (see package people).
 func CurrentUser() (config.UserInfo, error) { return people.Current() }
-
-// theirs reports whether folder p is the user's: inside their home folder
-// (not the home folder itself), or a folder they own, wherever links on the
-// way lead (followed without opening anything).
-func theirs(home, p, uid string) bool {
-	if uid == "" || uid == "0" {
-		return false // (root's account isn't protected: nothing of root's is "theirs")
-	}
-	inside := func(base, q string) bool {
-		rel, err := filepath.Rel(base, q)
-		return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../")
-	}
-	if !inside(home, p) {
-		// Outside: only an existing folder of theirs.
-		real, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			return false
-		}
-		var st unix.Stat_t
-		return unix.Stat(real, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && strconv.FormatUint(uint64(st.Uid), 10) == uid
-	}
-	// Inside: the part that's there must still lead inside once links are
-	// followed (or to a folder of theirs).
-	realHome, err := filepath.EvalSymlinks(home)
-	if err != nil {
-		return false
-	}
-	have, rest := p, ""
-	for {
-		if _, err := os.Lstat(have); err == nil {
-			break
-		}
-		up := filepath.Dir(have)
-		if up == have {
-			return false
-		}
-		rest = filepath.Join(filepath.Base(have), rest)
-		have = up
-	}
-	real, err := filepath.EvalSymlinks(have)
-	if err != nil {
-		return false
-	}
-	if inside(realHome, filepath.Join(real, rest)) {
-		return true
-	}
-	var st unix.Stat_t
-	return rest == "" && unix.Stat(real, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && strconv.FormatUint(uint64(st.Uid), 10) == uid
-}
 
 // cleanupSteps: no earlier generations of ABA on Linux to clear away.
 func cleanupSteps() []Step { return nil }

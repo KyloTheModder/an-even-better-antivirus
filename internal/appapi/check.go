@@ -68,15 +68,6 @@ func plainText(what, s string, max int) error {
 	return nil
 }
 
-// noFlag: a value that is passed as a flag's own value ("--signer=x") may
-// start with anything, but a value on its own must not look like a flag.
-func noFlag(what, s string) error {
-	if strings.HasPrefix(s, "-") {
-		return fmt.Errorf("%s can't start with -", what)
-	}
-	return nil
-}
-
 // protectedDirs are folders a bait must never be made in: Windows' and
 // programs' own, and ABA's.
 var protectedDirs = []string{

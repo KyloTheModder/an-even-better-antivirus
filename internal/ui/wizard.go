@@ -657,13 +657,6 @@ func KeyMap() *huh.KeyMap {
 	return k
 }
 
-func lowerFirst(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToLower(s[:1]) + s[1:]
-}
-
 // warnResponds reports whether suspicious (warn) readers get any response
 // beyond an alert; only then does learning mode change anything.
 func warnResponds(preset string, customWarn []string) bool {

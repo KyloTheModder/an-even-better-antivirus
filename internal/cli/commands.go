@@ -574,13 +574,6 @@ func doctorCmd() *cobra.Command {
 
 // ---- learn ----
 
-type suggestion struct {
-	rule  config.IgnoreRule
-	count int
-	tier  config.Tier
-	last  time.Time
-}
-
 func learnCmd() *cobra.Command {
 	var stop bool
 	var extend, days int

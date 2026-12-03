@@ -613,9 +613,6 @@ func (v StatsView) BlockedToday() int {
 	return v.BlockedTotal
 }
 
-// clean is a name as it may be shown: printable, at most 253 bytes.
-func clean(s string) string { return SafeName(s) }
-
 // SafeName is a name as it may be kept and shown: lower-case letters,
 // digits, "-", "_" and ".", anything else as "?", at most 253 bytes. A
 // lookup's name is chosen by whatever program made it: it must never carry

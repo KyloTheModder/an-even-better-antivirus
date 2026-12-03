@@ -27,8 +27,4 @@ func sameAs(dst, src *os.File, _ string) error {
 	return nil
 }
 
-func openDir(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|oNoFollow, 0)
-}
-
 func inUse(err error) bool { return false }
