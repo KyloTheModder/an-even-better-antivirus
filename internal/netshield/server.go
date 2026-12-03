@@ -34,6 +34,10 @@ type Server struct {
 // maxInFlight is how many questions are worked on at once; more wait.
 const maxInFlight = 256
 
+// maxTCPConns caps open TCP connections (maxInFlight only counts questions
+// in progress, so idle connections weren't limited).
+const maxTCPConns = 64
+
 // Start opens the listeners. UDP is a must; TCP (which a resolver falls
 // back to for long answers) is opened if it can be.
 func (s *Server) Start() error {
@@ -141,6 +145,7 @@ func (s *Server) serveUDP(ctx context.Context, pc net.PacketConn, sem chan struc
 }
 
 func (s *Server) serveTCP(ctx context.Context, l net.Listener, sem chan struct{}) {
+	open := make(chan struct{}, maxTCPConns)
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -150,9 +155,15 @@ func (s *Server) serveTCP(ctx context.Context, l net.Listener, sem chan struct{}
 			time.Sleep(20 * time.Millisecond)
 			continue
 		}
+		select {
+		case open <- struct{}{}:
+		default:
+			c.Close() // too many open
+			continue
+		}
 		s.conns.Add(1)
 		go func() {
-			defer func() { c.Close(); s.conns.Done(); recover() }()
+			defer func() { c.Close(); <-open; s.conns.Done(); recover() }()
 			for i := 0; i < 32; i++ {
 				c.SetDeadline(time.Now().Add(10 * time.Second))
 				var n [2]byte

@@ -684,3 +684,83 @@ func TestBrokenDownloadIsNotABadList(t *testing.T) {
 type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
+
+// Once all TCP slots are taken, new connections are closed right away, UDP
+// still works, and a slot frees up when a connection ends.
+func TestTCPConnectionsAreCapped(t *testing.T) {
+	srv := &Server{Addr: netip.MustParseAddr("127.0.0.1"), Handle: func(ctx context.Context, m []byte, tcp bool) []byte {
+		q, _ := ParseQuestion(m)
+		return reply(m, q, 0, []byte{1, 2, 3, 4}, 5)
+	}}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	at := srv.AddrPort().String()
+	ask := func(c net.Conn) error {
+		c.SetDeadline(time.Now().Add(3 * time.Second))
+		m := query(9, "x.example.com", typeA)
+		if _, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(m))), m...)); err != nil {
+			return err
+		}
+		var ln [2]byte
+		_, err := io.ReadFull(c, ln[:])
+		return err
+	}
+	var idle []net.Conn
+	defer func() {
+		for _, c := range idle {
+			c.Close()
+		}
+	}()
+	for i := 0; i < maxTCPConns; i++ {
+		c, err := net.Dial("tcp", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idle = append(idle, c)
+	}
+	// Wait until every connection holds a slot.
+	for i, c := range idle {
+		if err := ask(c); err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+	}
+	over, err := net.Dial("tcp", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer over.Close()
+	if err := ask(over); err == nil {
+		t.Fatal("a connection over the cap was answered")
+	} else if errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("a connection over the cap was left open, not closed")
+	}
+	u, err := net.Dial("udp", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	u.SetDeadline(time.Now().Add(3 * time.Second))
+	u.Write(query(10, "x.example.com", typeA))
+	if _, err := u.Read(make([]byte, 512)); err != nil {
+		t.Fatalf("udp while TCP is full: %v", err)
+	}
+	idle[0].Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		c, err := net.Dial("tcp", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = ask(c)
+		c.Close()
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no slot after a connection ended: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
