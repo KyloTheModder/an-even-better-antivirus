@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -266,23 +267,26 @@ func (w *Watcher) policyLoop(ctx context.Context) {
 		}
 		w.setStatus("policies", "")
 		for ctx.Err() == nil {
+			// Re-arm before reading, so a change made meanwhile isn't missed.
 			const filter = windows.REG_NOTIFY_CHANGE_NAME | windows.REG_NOTIFY_CHANGE_LAST_SET | windows.REG_NOTIFY_THREAD_AGNOSTIC
 			if err := windows.RegNotifyChangeKeyValue(windows.Handle(k), true, filter, ev, true); err != nil {
 				w.setStatus("policies", "can't watch the policies: "+err.Error())
+				sleep(ctx, 5*time.Second) // don't spin
 				break
+			}
+			now := ReadPolicies()
+			if !maps.Equal(old, now) {
+				for _, c := range Diff(old, now, time.Now()) {
+					go w.resolve(c)
+				}
+				old = now
+				saveBaseline(now)
 			}
 			if !waitEvent(ctx, ev) {
 				break
 			}
 			// (A tool sets several values in a row: once they're all in.)
 			sleep(ctx, 300*time.Millisecond)
-			now := ReadPolicies()
-			at := time.Now()
-			for _, c := range Diff(old, now, at) {
-				go w.resolve(c)
-			}
-			old = now
-			saveBaseline(now)
 		}
 		windows.CloseHandle(ev)
 		k.Close()
