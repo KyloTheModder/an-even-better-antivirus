@@ -68,8 +68,7 @@ The same warning applies: a throwaway machine.
 
 ## Platforms
 
-ABA runs on Windows and Linux, macOS is being added, and the code is split so that a new system doesn't
-touch the shared logic:
+ABA runs on Windows, Linux and macOS, with macOS support still in its early stages. The code is split so that a new system doesn't touch the shared logic:
 
 - **The core** is every file without a system in its name: the engine, the severity logic, alerts,
   configuration, the CLI, the service's main loop, the install plan. It makes no system calls, and it must
@@ -78,9 +77,9 @@ touch the shared logic:
   calls them. Go picks the file by its name, so there is nothing to register. Tests of one system's
   behaviour are named `*_<os>_test.go` the same way.
 
-macOS has a stub for every such file today. Each returns `platform.ErrUnsupported` ("not supported on macOS yet"), so everything
-builds there and nothing pretends to work. Porting is replacing the stubs, keeping the same functions. What a
-system has to provide:
+macOS now has a working backend, although some features
+are not yet supported. Porting to a new platform requires
+implementing the same functions. What a system has to provide:
 
 | Package | In its `_<os>.go` file |
 |---|---|
