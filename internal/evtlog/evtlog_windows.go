@@ -119,20 +119,30 @@ func (s *Subscription) Run(ctx context.Context, fn func(xml string)) error {
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(stop)
-	go func() {
-		<-ctx.Done()
-		windows.SetEvent(stop)
+	// Set stop when ctx is done, but never after Run returns: by then the
+	// handle value may belong to something else.
+	set := make(chan struct{})
+	unhook := context.AfterFunc(ctx, func() { windows.SetEvent(stop); close(set) })
+	defer func() {
+		if !unhook() {
+			<-set
+		}
+		windows.CloseHandle(stop)
 	}()
+	waitFor := []windows.Handle{s.signal, stop}
 	events := make([]handle, 64)
+	buf := make([]uint16, 4096)
 	for {
-		ev, err := windows.WaitForMultipleObjects([]windows.Handle{s.signal, stop}, false, windows.INFINITE)
+		ev, err := windows.WaitForMultipleObjects(waitFor, false, windows.INFINITE)
 		if err != nil {
 			return err
 		}
 		if ev == windows.WAIT_OBJECT_0+1 {
 			return ctx.Err()
 		}
+		// Reset before draining, so events that arrive during the drain
+		// still wake the next wait.
+		windows.ResetEvent(s.signal)
 		for {
 			var n uint32
 			r, _, e := procEvtNext.Call(uintptr(s.sub), uintptr(len(events)), uintptr(unsafe.Pointer(&events[0])), 0, 0, uintptr(unsafe.Pointer(&n)))
@@ -147,7 +157,7 @@ func (s *Subscription) Run(ctx context.Context, fn func(xml string)) error {
 				return fmt.Errorf("EvtNext: %w", e)
 			}
 			for i := uint32(0); i < n; i++ {
-				x, err := render(events[i], evtRenderEventXML)
+				x, err := render(events[i], evtRenderEventXML, &buf)
 				if err == nil {
 					fn(x)
 				}
@@ -155,14 +165,13 @@ func (s *Subscription) Run(ctx context.Context, fn func(xml string)) error {
 				evtClose(events[i])
 			}
 			if n > 0 {
-				if x, err := render(s.bookmark, evtRenderBookmark); err == nil {
+				if x, err := render(s.bookmark, evtRenderBookmark, &buf); err == nil {
 					s.mu.Lock()
 					s.lastBM = x
 					s.mu.Unlock()
 				}
 			}
 		}
-		windows.ResetEvent(s.signal)
 	}
 }
 
@@ -173,17 +182,18 @@ func (s *Subscription) BookmarkXML() string {
 	return s.lastBM
 }
 
-func render(h handle, flag uintptr) (string, error) {
-	buf := make([]uint16, 4096)
+// render renders h into *buf, growing it if needed.
+func render(h handle, flag uintptr, buf *[]uint16) (string, error) {
 	for {
+		b := *buf
 		var used, props uint32
-		r, _, e := procEvtRender.Call(0, uintptr(h), flag, uintptr(len(buf)*2), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&used)), uintptr(unsafe.Pointer(&props)))
+		r, _, e := procEvtRender.Call(0, uintptr(h), flag, uintptr(len(b)*2), uintptr(unsafe.Pointer(&b[0])), uintptr(unsafe.Pointer(&used)), uintptr(unsafe.Pointer(&props)))
 		if r != 0 {
-			return windows.UTF16ToString(buf[:used/2]), nil
+			return windows.UTF16ToString(b[:used/2]), nil
 		}
 		var errno windows.Errno
-		if errors.As(e, &errno) && errno == errorInsufficientBuffer && int(used/2) > len(buf) {
-			buf = make([]uint16, used/2+1)
+		if errors.As(e, &errno) && errno == errorInsufficientBuffer && int(used/2) > len(b) {
+			*buf = make([]uint16, used/2+1)
 			continue
 		}
 		return "", fmt.Errorf("EvtRender: %w", e)

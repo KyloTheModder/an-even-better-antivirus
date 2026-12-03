@@ -3,7 +3,10 @@ package evtlog
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -113,5 +116,71 @@ func TestSubscribeApplicationLog(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("event not delivered")
 		}
+	}
+}
+
+// Every event of a burst gets read, with no later event to wake the reader.
+func TestBurstIsReadWhole(t *testing.T) {
+	src := "ABATest"
+	l, err := eventlog.Open(src)
+	if err != nil {
+		t.Skip("cannot open event source:", err)
+	}
+	defer l.Close()
+	marker := fmt.Sprintf("aba-burst-%d", time.Now().UnixNano())
+	query := fmt.Sprintf("*[System[Provider[@Name='%s']]]", src)
+	sub, err := Subscribe("Application", query, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	const writers, each = 3, 100
+	var n atomic.Int32
+	all := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sub.Run(ctx, func(x string) {
+			if strings.Contains(x, marker) && n.Add(1) == writers*each {
+				close(all)
+			}
+		})
+	}()
+	defer func() { cancel(); <-done; sub.Close() }()
+	time.Sleep(200 * time.Millisecond)
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < each; i++ {
+				l.Info(1, fmt.Sprintf("%s %d %d", marker, w, i))
+				if i%10 == 9 {
+					time.Sleep(time.Duration(i%7) * time.Millisecond)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	select {
+	case <-all:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("%d of the %d events read", n.Load(), writers*each)
+	}
+}
+
+// Run ending with an error leaves no goroutine behind.
+func TestRunLeavesNothingBehind(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	before := runtime.NumGoroutine()
+	for i := 0; i < 50; i++ {
+		s := &Subscription{}
+		if err := s.Run(ctx, func(string) {}); err == nil || ctx.Err() != nil {
+			t.Fatalf("Run with no signal to wait for ended with %v", err)
+		}
+	}
+	if after := runtime.NumGoroutine(); after > before+5 {
+		t.Fatalf("%d goroutines after 50 runs that ended, %d before", after, before)
 	}
 }
