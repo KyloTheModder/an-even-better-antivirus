@@ -396,19 +396,11 @@ func (w *Watcher) event(fd, pid int32, mask uint64, own bool) {
 func (w *Watcher) decide(fd int32, mask uint64, ev Event) {
 	defer unix.Close(int(fd))
 	if !ev.Held {
-		w.OnOpen(ev)
+		w.judge(ev)
 		return
 	}
 	done := make(chan bool, 1)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				w.logf("PANIC deciding about an open: %v", r)
-				done <- false
-			}
-		}()
-		done <- w.OnOpen(ev)
-	}()
+	go func() { done <- w.judge(ev) }()
 	deny := false
 	select {
 	case deny = <-done:
@@ -419,4 +411,15 @@ func (w *Watcher) decide(fd int32, mask uint64, ev Event) {
 		w.logf("fanotify: no verdict on pid %d within %v; open %s", ev.PID, w.Timeout, map[bool]string{true: "refused", false: "let through"}[deny])
 	}
 	w.answer(fd, mask, deny)
+}
+
+// judge calls OnOpen. A panic is logged and the open is let through.
+func (w *Watcher) judge(ev Event) (deny bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.logf("PANIC deciding about an open: %v", r)
+			deny = false
+		}
+	}()
+	return w.OnOpen(ev)
 }
