@@ -118,6 +118,13 @@ jobs:
       - name: Unit tests
         run: go test ./...
 
+      # -race needs cgo; release builds stay without it.
+      - name: Unit tests (race detector)
+        if: runner.os == 'Linux'
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race ./...
+
       # As root: fanotify permission events, the cgroup freezer, the package
       # database, planting with the user's rights. The test binaries are built
       # as the runner's user and play the fake stealer as that user.
